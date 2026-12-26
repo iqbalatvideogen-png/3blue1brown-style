@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Demo: why a circle's area is pi r squared (math storytelling, Canvas path)</title>
+<style>
+  html,body{margin:0;height:100%;background:#1C1C1C;display:flex;align-items:center;justify-content:center;overflow:hidden}
+  canvas{max-width:100vw;max-height:100vh;display:block}
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<script>
+/* 3blue1brown-style demo film (original code, Canvas2D path; Manim not required).
+   44 s, 6 acts: cold open (slices fan into a strip and rewind) -> what we know (r, 2*pi*r)
+   -> 8 slices laid head-to-tail (pi r wide, r tall) -> thinking pause, 32 and 128 slices (bumps shrink)
+   -> aha: the rectangle, Area = pi r * r = pi r^2 -> one notch further: rings unroll into a triangle.
+   Colour key (frozen): radius / height r = TEAL, crust / circumference = YELLOW, area = BLUE fill, error = RED.
+   Contract: ?aspect=16:9|9:16, ?capture=1, window.__scene {duration,fps,width,height,renderAt,events,texts}.
+   Captions are burned in later from cc.srt; nothing important sits below y 900 (16:9). */
+const Q = new URLSearchParams(location.search);
+const ASPECT = Q.get('aspect') === '9:16' ? '9:16' : '16:9';
+const W = ASPECT === '9:16' ? 1080 : 1920, H = ASPECT === '9:16' ? 1920 : 1080, PORTRAIT = H > W;
+const cv = document.getElementById('stage'); cv.width = W; cv.height = H;
+const ctx = cv.getContext('2d');
+const DURATION = 44, FPS = 30;
+const SERIF = '"Latin Modern Math","CMU Serif","STIX Two Math","Linux Libertine O","Times New Roman",serif';
+const C = { bg:'#1C1C1C', text:'#ECECEC', dim:'#9A9A9A', ghost:'#3A3A3A',
+            r:'#2EC4B6', crust:'#F9D34A', area:'#3B82C4', areaHi:'#58C4DD', err:'#FC6255' };
+const clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v)), lerp=(a,b,u)=>a+(b-a)*u, seg=(t,a,b)=>clamp((t-a)/(b-a));
+const smooth=u=>u*u*u*(u*(u*6-15)+10);
+const thereAndBack=u=>smooth(u<.5?2*u:2-2*u);
+const win=(t,a,b,fi=0.5,fo=0.5)=>Math.min(seg(t,a,a+fi),1-seg(t,b-fo,b));
+const panel=fn=>{ctx.save(); ctx.setTransform(1,0,0,1,0,0); fn(); ctx.restore();};   // screen-space text panel, outside the camera
+const angLerp=(a,b,u)=>{let d=((b-a+Math.PI)%(2*Math.PI)+2*Math.PI)%(2*Math.PI)-Math.PI; return a+d*u;};
+
+// ---------- layout (design for 16:9; 9:16 re-composes into a vertical stack) ----------
+const R = PORTRAIT ? 250 : 268;                                   // circle radius in px
+const CIRCLE = PORTRAIT ? {x:W/2, y:760} : {x:1200, y:480};
+const R2 = PORTRAIT ? 150 : 200;                                  // ring-proof radius (triangle base 2*pi*R2 must fit)
+const STRIP  = PORTRAIT ? {x:W/2, y:1180} : {x:1190, y:500};      // centre of the laid-out strip
+const PANEL  = PORTRAIT ? {x:W/2, y:300, align:'center'} : {x:110, y:168, align:'left'};   // y 168: 70 px formula tops stay below the safe-area top (72)
+let TEXTS=[];
+
+function text(str,x,y,{size=56,color=C.text,italic=false,weight=400,align='center',alpha=1}={}){
+  if(alpha<=0.01) return 0;
+  ctx.save(); ctx.globalAlpha=clamp(alpha); ctx.font=`${italic?'italic ':''}${weight} ${size}px ${SERIF}`; ctx.fillStyle=color; ctx.textAlign=align; ctx.textBaseline='middle';
+  ctx.fillText(str,x,y); const w=ctx.measureText(str).width; const m=ctx.getTransform(); ctx.restore();
+  const x0=align==='center'?x-w/2:align==='right'?x-w:x;
+  if(alpha>=0.45){const p=m.transformPoint({x:x0,y:y-size*0.6}), q=m.transformPoint({x:x0+w,y:y+size*0.6}); TEXTS.push({text:str,x:p.x,y:p.y,w:q.x-p.x,h:q.y-p.y});}
+  return w;
+}
+// a formula built from coloured parts: [[str, colour, italic]] ; returns total width
+function formula(parts,x,y,{size=60,alpha=1,align='center',reveal=99}={}){
+  ctx.font=`400 ${size}px ${SERIF}`;
+  const ws=parts.map(([s,,it])=>{ctx.font=`${it?'italic ':''}400 ${size}px ${SERIF}`; return ctx.measureText(s).width;});
+  const total=ws.reduce((a,b)=>a+b,0);
+  let cx = align==='center'? x-total/2 : x;
+  parts.forEach(([s,c,it],i)=>{const a=alpha*clamp(reveal-i); if(a>0.01) text(s,cx,y,{size,color:c,italic:it,align:'left',alpha:a}); cx+=ws[i];});
+  return total;
+}
+function brace(x0,y0,x1,y1,color,alpha,label,labelSide=1,size=54){
+  // a curly-ish brace from (x0,y0) to (x1,y1), bulging to the side `labelSide`
+  if(alpha<=0.01) return;
+  const dx=x1-x0, dy=y1-y0, L=Math.hypot(dx,dy), nx=-dy/L*labelSide, ny=dx/L*labelSide, d=18;
+  ctx.save(); ctx.globalAlpha=alpha; ctx.strokeStyle=color; ctx.lineWidth=4; ctx.lineCap='round'; ctx.lineJoin='round';
+  const mx=(x0+x1)/2, my=(y0+y1)/2;
+  ctx.beginPath(); ctx.moveTo(x0,y0); ctx.quadraticCurveTo(x0+nx*d,y0+ny*d,x0+dx*0.12+nx*d,y0+dy*0.12+ny*d);
+  ctx.lineTo(mx-dx*0.06+nx*d,my-dy*0.06+ny*d); ctx.quadraticCurveTo(mx+nx*d,my+ny*d,mx+nx*d*2,my+ny*d*2);
+  ctx.quadraticCurveTo(mx+nx*d,my+ny*d,mx+dx*0.06+nx*d,my+dy*0.06+ny*d); ctx.lineTo(x1-dx*0.12+nx*d,y1-dy*0.12+ny*d);
+  ctx.quadraticCurveTo(x1+nx*d,y1+ny*d,x1,y1); ctx.stroke(); ctx.restore();
+  if(label) formula(label, mx+nx*(d*2+size*0.75)+(labelSide===1&&Math.abs(nx)>0.5?0:0), my+ny*(d*2+size*0.62), {size,alpha});
+}
+
+// ---------- slices ----------
+// slice k of n: apex position, bisector angle (direction from apex to crust). Circle pose -> strip pose.
+function slicePose(k,n,u){
+  const th=(k+0.5)*2*Math.PI/n, s=2*Math.PI*R/n;
+  const apexC={x:CIRCLE.x,y:CIRCLE.y}, angC=th;
+  const width=Math.PI*R+s/2, left=STRIP.x-width/2, top=STRIP.y-R/2, bot=STRIP.y+R/2;
+  let apexS, angS;
+  if(k%2===0){ apexS={x:left+(k/2+0.5)*s, y:top}; angS=Math.PI/2; }        // points down: crust on the bottom
+  else { apexS={x:left+((k-1)/2+1)*s, y:bot}; angS=-Math.PI/2; }            // points up: crust on top
+  return {x:lerp(apexC.x,apexS.x,u), y:lerp(apexC.y,apexS.y,u), a:angLerp(angC,angS,u)};
+}
+function slicePath(p,n,grow=1){
+  const h=Math.PI/n;
+  ctx.beginPath(); ctx.moveTo(p.x,p.y); ctx.arc(p.x,p.y,R*grow,p.a-h,p.a+h); ctx.closePath();
+}
+function drawSlices(n,t,{u=()=>0,explode=0,alpha=1,crustAlpha=1,fill=0.28,edge=C.areaHi,errAlpha=0}={}){
+  ctx.save(); ctx.globalAlpha=alpha;
+  for(let k=0;k<n;k++){
+    const uk=u(k); const p=slicePose(k,n,uk);
+    if(explode>0 && uk<0.02){ const th=(k+0.5)*2*Math.PI/n; p.x+=Math.cos(th)*explode*18; p.y+=Math.sin(th)*explode*18; }
+    slicePath(p,n);
+    ctx.fillStyle=`rgba(59,130,196,${fill})`; ctx.fill();
+    ctx.strokeStyle=edge; ctx.lineWidth=n>64?1:2.2; ctx.globalAlpha=alpha*(n>64?0.35:0.9); ctx.stroke(); ctx.globalAlpha=alpha;
+    // the crust of each slice in yellow
+    const h=Math.PI/n; ctx.strokeStyle=C.crust; ctx.lineWidth=5; ctx.globalAlpha=alpha*crustAlpha;
+    ctx.beginPath(); ctx.arc(p.x,p.y,R,p.a-h,p.a+h); ctx.stroke(); ctx.globalAlpha=alpha;
+    if(errAlpha>0 && uk>0.99){ // the bump above/below the flat edge, in red
+      ctx.save(); slicePath(p,n); ctx.clip(); ctx.fillStyle=C.err; ctx.globalAlpha=alpha*errAlpha*0.75;
+      const bump=R*(1-Math.cos(h));   // gap between the chord and the crust arc
+      ctx.fillRect(p.x-R, k%2===0 ? STRIP.y+R/2-bump : STRIP.y-R/2-2, 2*R, bump+2); ctx.restore();
+    }
+  }
+  ctx.restore();
+}
+
+// ---------- rings (the "one notch further" proof) ----------
+function drawRings(t,u,cx,cy,bx,by,R){
+  // ring i (radius rho) bends from a full circle (curvature 1/rho) to a straight line (curvature 0),
+  // anchored at its bottom point, which travels from the circle's bottom to the triangle's row.
+  const N=26;
+  for(let i=N;i>=1;i--){
+    const rho=R*i/N, L=2*Math.PI*rho, ui=smooth(clamp(u*1.25-(N-i)/N*0.25));
+    const k=(1-ui)/rho;
+    const ax=lerp(cx,bx,ui), ay=lerp(cy+rho,by-(R-rho),ui);
+    ctx.beginPath();
+    for(let j=0;j<=120;j++){const s=-L/2+L*j/120; let x,y;
+      if(k<1e-5){x=ax+s;y=ay;} else {x=ax+Math.sin(k*s)/k; y=ay-(1-Math.cos(k*s))/k;}
+      j?ctx.lineTo(x,y):ctx.moveTo(x,y);}
+    ctx.strokeStyle= i===N ? C.crust : (i%2? '#2E8FA8':'#3B82C4'); ctx.lineWidth= i===N?5:R/N*0.9; ctx.globalAlpha=i===N?1:0.95; ctx.stroke();
+  }
+  ctx.globalAlpha=1;
+}
+
+// ---------- timeline ----------
+function renderAt(t){
+  t=((t%DURATION)+DURATION)%DURATION; TEXTS=[];
+  ctx.setTransform(1,0,0,1,0,0); ctx.globalAlpha=1; ctx.fillStyle=C.bg; ctx.fillRect(0,0,W,H);
+  // breathing focus pulse used during the thinking pause
+  const pulse=0.5+0.5*Math.sin(t*1.6);
+
+  // camera: act 2 leans into the circle, act 4 pushes in on the bumpy top edge, act 5 settles back
+  const camZ = 1 + 0.06*smooth(seg(t,4.8,9.6))*(1-smooth(seg(t,10.0,11.0)))
+                 + 0.16*smooth(seg(t,19.6,22.2))*(1-smooth(seg(t,26.4,28.2)));
+  const camY = STRIP.y - R/2 * smooth(seg(t,19.6,22.2))*(1-smooth(seg(t,26.4,28.2)));
+  const camX = t<10.5 ? CIRCLE.x : STRIP.x;
+  ctx.save(); if(!PORTRAIT){ ctx.translate(camX,camY); ctx.scale(camZ,camZ); ctx.translate(-camX,-camY); }
+  if(t<36.2){
+    // ---- ACT 1 cold open (0 - 4.6): circle draws, 16 slices fan into a strip, then rewind ----
+    if(t<4.6){
+      const draw=smooth(seg(t,0.1,0.9));
+      const open=smooth(seg(t,1.1,2.5))*(1-smooth(seg(t,3.5,4.4)));
+      if(open<=0.001){ // whole circle
+        ctx.save(); ctx.globalAlpha=draw; ctx.fillStyle='rgba(59,130,196,0.28)'; ctx.beginPath(); ctx.arc(CIRCLE.x,CIRCLE.y,R,0,6.2832); ctx.fill(); ctx.restore();
+        ctx.save(); ctx.strokeStyle=C.crust; ctx.lineWidth=5; ctx.beginPath(); ctx.arc(CIRCLE.x,CIRCLE.y,R,-Math.PI/2,-Math.PI/2+6.2832*draw); ctx.stroke(); ctx.restore();
+      } else drawSlices(16,t,{u:k=>smooth(clamp(open*1.5-k/16*0.5))});
+      panel(()=>{ text('Why is the area of a circle π r²?',PANEL.x,PANEL.y-40,{size:PORTRAIT?58:62,align:PANEL.align,alpha:win(t,0.5,4.5,0.5,0.4)}); });
+    }
+    // ---- ACT 2 what we know (4.6 - 10): radius and circumference ----
+    else if(t<10.1){
+      ctx.save(); ctx.fillStyle='rgba(59,130,196,0.28)'; ctx.beginPath(); ctx.arc(CIRCLE.x,CIRCLE.y,R,0,6.2832); ctx.fill(); ctx.restore();
+      const rr=smooth(seg(t,5.0,5.9));
+      ctx.save(); ctx.strokeStyle=C.r; ctx.lineWidth=6; ctx.lineCap='round'; ctx.beginPath(); ctx.moveTo(CIRCLE.x,CIRCLE.y); ctx.lineTo(CIRCLE.x+R*rr,CIRCLE.y); ctx.stroke(); ctx.restore();
+      ctx.fillStyle=C.text; ctx.beginPath(); ctx.arc(CIRCLE.x,CIRCLE.y,6,0,6.2832); ctx.fill();
+      text('r',CIRCLE.x+R/2,CIRCLE.y-34,{size:60,italic:true,color:C.r,alpha:seg(t,5.6,6.1)});
+      // circumference traced by a moving dot
+      const cu=smooth(seg(t,6.6,8.4));
+      ctx.save(); ctx.strokeStyle=C.ghost; ctx.lineWidth=5; ctx.beginPath(); ctx.arc(CIRCLE.x,CIRCLE.y,R,0,6.2832); ctx.stroke();
+      ctx.strokeStyle=C.crust; ctx.lineWidth=6; ctx.beginPath(); ctx.arc(CIRCLE.x,CIRCLE.y,R,0,6.2832*cu); ctx.stroke(); ctx.restore();
+      if(cu>0&&cu<1){const a=6.2832*cu; ctx.fillStyle=C.crust; ctx.beginPath(); ctx.arc(CIRCLE.x+R*Math.cos(a),CIRCLE.y+R*Math.sin(a),10,0,6.2832); ctx.fill();}
+      const la=seg(t,8.2,8.7);
+      formula([['2π',C.crust,false],['r',C.crust,true]],CIRCLE.x+R*0.92,CIRCLE.y-R*0.92-20,{size:62,alpha:la});
+      panel(()=>{ text('What we already know',PANEL.x,PANEL.y-40,{size:PORTRAIT?56:60,align:PANEL.align,alpha:win(t,4.9,10.0,0.5,0.4)}); });
+      // the two facts, listed in the panel
+      if(!PORTRAIT){
+        panel(()=>{ formula([['radius  ',C.dim,false],['r',C.r,true]],PANEL.x,PANEL.y+120,{size:52,alpha:win(t,5.7,10.0,0.4,0.4),align:'left'}); });
+        panel(()=>{ formula([['around  ',C.dim,false],['2π',C.crust,false],['r',C.crust,true]],PANEL.x,PANEL.y+200,{size:52,alpha:win(t,8.4,10.0,0.4,0.4),align:'left'}); });
+      }
+    }
+    // ---- ACT 3 eight slices (10.1 - 19.5) ----
+    else if(t<19.5){
+      const cut=seg(t,10.2,11.2);
+      const n=8;
+      const lay=k=>smooth(seg(t,12.0+k*0.18,13.4+k*0.18));
+      const explode=smooth(seg(t,11.2,11.8))*(1-seg(t,12.0,12.4));
+      // ghost circle stays as the reference while slices move
+      ctx.save(); ctx.strokeStyle=C.ghost; ctx.lineWidth=3; ctx.beginPath(); ctx.arc(CIRCLE.x,CIRCLE.y,R,0,6.2832); ctx.stroke(); ctx.restore();
+      drawSlices(n,t,{u:lay,explode});
+      if(cut<1){ // cut lines sweep in
+        ctx.save(); ctx.strokeStyle=C.text; ctx.lineWidth=3;
+        for(let k=0;k<n;k++){const a=k*2*Math.PI/n, c=clamp(cut*1.6-k/n*0.6); if(c<=0) continue;
+          ctx.beginPath(); ctx.moveTo(CIRCLE.x,CIRCLE.y); ctx.lineTo(CIRCLE.x+Math.cos(a)*R*c,CIRCLE.y+Math.sin(a)*R*c); ctx.stroke();}
+        ctx.restore();
+      }
+      const s=2*Math.PI*R/n, width=Math.PI*R+s/2, left=STRIP.x-width/2;
+      // width: half the crust along the bottom
+      brace(left+s/2-s/2, STRIP.y+R/2+16, left+s/2+Math.PI*R-s/2, STRIP.y+R/2+16, C.crust, win(t,15.7,19.6,0.5,0.3),
+            [['π',C.crust,false],['r',C.crust,true]], 1, 58);
+      // height: the radius
+      brace(left-14, STRIP.y+R/2, left-14, STRIP.y-R/2, C.r, win(t,17.2,19.6,0.5,0.3), [['r',C.r,true]], -1, 60);
+      panel(()=>{ text('Same pieces, new shape',PANEL.x,PANEL.y-40,{size:PORTRAIT?56:60,align:PANEL.align,alpha:win(t,12.2,15.6,0.5,0.4)}); });
+      panel(()=>{ text('8 slices',PANEL.x,PANEL.y-40,{size:PORTRAIT?56:60,align:PANEL.align,alpha:win(t,10.2,12.2,0.4,0.4)}); });
+    }
+    // ---- ACT 4 thinking pause, then more slices (19.5 - 28) ----
+    else if(t<28.0){
+      const n = t<22.8 ? 8 : (t<25.4 ? 32 : 128);
+      const prev = t<22.8 ? 0 : (t<25.4 ? 8 : 32);
+      const cross = t<22.8 ? 1 : seg(t, t<25.4?22.8:25.4, t<25.4?23.6:26.2);
+      // ghost of the 8-slice strip stays as reference
+      if(n>8) drawSlices(8,t,{u:()=>1,alpha:0.22,fill:0.0,crustAlpha:0.6,edge:'#555'});
+      if(prev && cross<1) drawSlices(prev,t,{u:()=>1,alpha:1-cross});
+      drawSlices(n,t,{u:()=>1,alpha:cross, errAlpha: n===8 ? (0.4+0.6*pulse)*seg(t,19.9,20.6) : 0});
+      panel(()=>{ text('What if we used more slices?',PANEL.x,PANEL.y-40,{size:PORTRAIT?56:60,align:PANEL.align,alpha:win(t,19.7,22.7,0.5,0.4)}); });
+      const big=t<25.4?'32':'128';
+      if(t>=22.8){ const a=win(t,22.8,28.1,0.4,0.4); const k=1+0.15*thereAndBack(seg(t,t<25.4?22.8:25.4,(t<25.4?22.8:25.4)+0.6));
+        ctx.save(); ctx.setTransform(1,0,0,1,0,0); ctx.translate(PORTRAIT?W/2:PANEL.x, PANEL.y-40); ctx.scale(k,k);
+        formula([[big,C.text,false],[' slices',C.dim,false]],0,0,{size:PORTRAIT?60:64,align:PORTRAIT?'center':'left',alpha:a}); ctx.restore(); }
+    }
+    // ---- ACT 5 the aha (28 - 36.2) ----
+    else {
+      const n=128;
+      const toRect=smooth(seg(t,28.2,29.6));
+      const s=2*Math.PI*R/n, width=Math.PI*R+s/2, left=STRIP.x-width/2;
+      drawSlices(n,t,{u:()=>1,alpha:1-toRect});
+      // the limit: a clean rectangle pi r by r
+      ctx.save(); ctx.globalAlpha=toRect;
+      const fl=0.30+0.25*thereAndBack(seg(t,31.6,32.8));
+      ctx.fillStyle=`rgba(59,130,196,${fl})`; ctx.fillRect(left+s/4,STRIP.y-R/2,Math.PI*R,R);
+      ctx.strokeStyle=C.crust; ctx.lineWidth=5; ctx.beginPath(); ctx.moveTo(left+s/4,STRIP.y-R/2); ctx.lineTo(left+s/4+Math.PI*R,STRIP.y-R/2);
+      ctx.moveTo(left+s/4,STRIP.y+R/2); ctx.lineTo(left+s/4+Math.PI*R,STRIP.y+R/2); ctx.stroke();
+      ctx.strokeStyle=C.r; ctx.beginPath(); ctx.moveTo(left+s/4,STRIP.y-R/2); ctx.lineTo(left+s/4,STRIP.y+R/2);
+      ctx.moveTo(left+s/4+Math.PI*R,STRIP.y-R/2); ctx.lineTo(left+s/4+Math.PI*R,STRIP.y+R/2); ctx.stroke(); ctx.restore();
+      brace(left+s/4, STRIP.y+R/2+16, left+s/4+Math.PI*R, STRIP.y+R/2+16, C.crust, win(t,29.4,36.2,0.5,0.4), [['π',C.crust,false],['r',C.crust,true]], 1, 58);
+      brace(left+s/4-14, STRIP.y+R/2, left+s/4-14, STRIP.y-R/2, C.r, win(t,29.8,36.2,0.5,0.4), [['r',C.r,true]], -1, 60);
+      // formula written term by term on the words
+      const parts=[['Area',C.text,false],[' = ',C.text,false],['π',C.crust,false],['r',C.crust,true],[' · ',C.text,false],['r',C.r,true],[' = ',C.text,false],['π',C.areaHi,false],['r²',C.areaHi,true]];
+      const rv = t<32.0 ? 2+4*seg(t,30.2,31.4) : 6+3*seg(t,33.2,34.0);
+      if(!PORTRAIT){ ctx.save(); ctx.setTransform(1,0,0,1,0,0); ctx.globalAlpha=0.9*win(t,30.0,36.2,0.3,0.4); ctx.fillStyle=C.bg; ctx.fillRect(PANEL.x-20,PANEL.y-90,640,130); ctx.restore(); }
+      panel(()=>{ formula(parts,PANEL.x,PANEL.y-40,{size:PORTRAIT?66:70,align:PANEL.align==='left'?'left':'center',alpha:win(t,30.0,36.2,0.3,0.4),reveal:rv}); });
+      panel(()=>{ text('as the slices get thinner',PANEL.x,PANEL.y+40,{size:40,italic:true,color:C.dim,align:PANEL.align,alpha:win(t,28.4,36.2,0.5,0.4)}); });
+      // highlight the final term
+      const hl=thereAndBack(seg(t,34.0,35.2));
+      if(hl>0 && !PORTRAIT){ const sz=70; ctx.font=`400 ${sz}px ${SERIF}`; let x=PANEL.x, xs=0, xe=0;
+        parts.forEach(([p,,it],i)=>{ctx.font=`${it?'italic ':''}400 ${sz}px ${SERIF}`; const w=ctx.measureText(p).width; if(i===7) xs=x; x+=w; if(i===8) xe=x;});
+        ctx.save(); ctx.setTransform(1,0,0,1,0,0); ctx.globalAlpha=hl; ctx.strokeStyle=C.areaHi; ctx.lineWidth=3; ctx.beginPath(); ctx.ellipse((xs+xe)/2,PANEL.y-40,(xe-xs)/2+26,50,0,0,6.2832); ctx.stroke(); ctx.restore();}
+    }
+  } else {
+    // ---- ACT 6 one notch further: rings unroll into a triangle (36.2 - 44) ----
+    const u=seg(t,37.4,40.4);
+    const cx=PORTRAIT?W/2:1150, bx=cx, by=PORTRAIT?1300:800;
+    const ccy = PORTRAIT? 760 : 440;
+    const R=R2;
+    const appear=smooth(seg(t,36.2,36.9));
+    ctx.save(); ctx.globalAlpha=appear;
+    drawRings(t,u,cx,ccy,bx,by-60,R);
+    ctx.restore();
+    const tri=seg(t,40.4,41.0);
+    if(tri>0){
+      const yb=by-60, apexY=yb-R;
+      ctx.save(); ctx.globalAlpha=tri; ctx.strokeStyle=C.text; ctx.lineWidth=2; ctx.setLineDash([10,8]);
+      ctx.beginPath(); ctx.moveTo(bx-Math.PI*R,yb); ctx.lineTo(bx,apexY); ctx.lineTo(bx+Math.PI*R,yb); ctx.stroke(); ctx.restore();
+      brace(bx-Math.PI*R, yb+18, bx+Math.PI*R, yb+18, C.crust, tri, null);
+      formula([['2π',C.crust,false],['r',C.crust,true]], bx, yb+90, {size:50,alpha:tri});
+      brace(bx+Math.PI*R*0.55, yb, bx+Math.PI*R*0.55, yb-R*0.45, C.r, 0, null);
+      ctx.save(); ctx.globalAlpha=seg(t,40.8,41.3); ctx.strokeStyle=C.r; ctx.lineWidth=5; ctx.setLineDash([]); ctx.beginPath(); ctx.moveTo(bx,yb); ctx.lineTo(bx,apexY); ctx.stroke(); ctx.restore();
+      text('r',bx+30,yb-R*0.5,{size:56,italic:true,color:C.r,alpha:seg(t,40.8,41.3)});
+    }
+    panel(()=>{ text('Slice it into rings instead',PANEL.x,PANEL.y-40,{size:PORTRAIT?56:60,align:PANEL.align,alpha:win(t,36.4,40.3,0.5,0.4)}); });
+    const parts=[['½',C.text,false],[' · ',C.text,false],['2π',C.crust,false],['r',C.crust,true],[' · ',C.text,false],['r',C.r,true],[' = ',C.text,false],['π',C.areaHi,false],['r²',C.areaHi,true]];
+    panel(()=>{ formula(parts,PANEL.x,PANEL.y-40,{size:PORTRAIT?66:70,align:PANEL.align==='left'?'left':'center',alpha:win(t,40.6,44.2,0.4,0.6),reveal:9*seg(t,40.8,42.2)}); });
+    panel(()=>{ text('same area, different slicing',PANEL.x,PANEL.y+40,{size:40,italic:true,color:C.dim,align:PANEL.align,alpha:win(t,42.0,44.2,0.4,0.6)}); });
+  }
+  ctx.restore();
+  // soft fades
+  const f=Math.max(1-seg(t,0,0.25), seg(t,43.5,44)); if(f>0){ctx.globalAlpha=f; ctx.fillStyle=C.bg; ctx.fillRect(0,0,W,H); ctx.globalAlpha=1;}
+  // act joins: quick dip at 36.2 only (the slices hand over to the rings)
+  const dj=thereAndBack(seg(t,35.8,36.6)); if(dj>0){ctx.globalAlpha=dj*0.9; ctx.fillStyle=C.bg; ctx.fillRect(0,0,W,H); ctx.globalAlpha=1;}
+}
+
+window.__scene = { duration:DURATION, fps:FPS, width:W, height:H, renderAt,
+  ready:(document.fonts?document.fonts.ready:Promise.resolve()),
+  events:[{t:0.1,sfx:'soft_pad_in',gain:0.4},{t:1.1,sfx:'whoosh',gain:0.4},{t:3.5,sfx:'whoosh',gain:0.3},
+          {t:5.0,sfx:'pluck_low',gain:0.5},{t:6.6,sfx:'riser',gain:0.3},{t:8.3,sfx:'pluck_high',gain:0.5},
+          {t:10.2,sfx:'paper_tick',gain:0.4},{t:12.0,sfx:'airy_swell',gain:0.5},{t:15.7,sfx:'pluck_low',gain:0.4},{t:17.2,sfx:'pluck_high',gain:0.4},
+          {t:22.8,sfx:'tick',gain:0.5},{t:25.4,sfx:'tick',gain:0.5},{t:28.2,sfx:'airy_swell',gain:0.5},{t:33.2,sfx:'aha_chime',gain:0.7},
+          {t:37.4,sfx:'airy_swell',gain:0.5},{t:41.6,sfx:'chime',gain:0.5}],
+  texts:(t)=>{renderAt(t); return TEXTS.slice();} };
+if(Q.get('capture')!=='1'){ const t0=performance.now(); const loop=(n)=>{renderAt(((n-t0)/1000)%DURATION); requestAnimationFrame(loop);}; requestAnimationFrame(loop); }
+else renderAt(0);
+</script>
+</body>
+</html>

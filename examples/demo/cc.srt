@@ -1,0 +1,57 @@
+1
+00:00:00,300 --> 00:00:03,400
+Cut a circle into slices, lay them out...
+and something almost rectangular appears.
+
+2
+00:00:03,500 --> 00:00:06,200
+Why should that tell us
+the area is π r squared?
+
+3
+00:00:06,300 --> 00:00:10,000
+Start with what we know: the radius r,
+and the distance around, 2π r.
+
+4
+00:00:10,100 --> 00:00:12,900
+Now cut the circle into 8 equal slices
+
+5
+00:00:13,000 --> 00:00:15,500
+and lay them head to tail, alternating.
+
+6
+00:00:15,600 --> 00:00:19,400
+Half the crust runs along the bottom: π r.
+The height is just the radius, r.
+
+7
+00:00:19,500 --> 00:00:22,600
+But the edges are bumpy.
+What happens with more slices?
+
+8
+00:00:22,700 --> 00:00:27,900
+With 32 slices the bumps shrink.
+With 128, you can barely see them.
+
+9
+00:00:28,000 --> 00:00:31,900
+As the slices get thinner,
+the shape becomes a rectangle:
+
+10
+00:00:32,000 --> 00:00:35,900
+π r wide and r tall.
+Area: π r times r, which is π r squared.
+
+11
+00:00:36,000 --> 00:00:40,400
+Slice it into thin rings instead,
+and unroll each one.
+
+12
+00:00:40,500 --> 00:00:43,800
+You get a triangle with the same area:
+half of 2π r times r.

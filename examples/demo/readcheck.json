@@ -1,0 +1,26 @@
+{
+  "scene": "skills/3blue1brown-style/examples/demo/demo.html",
+  "passed": true,
+  "aspects": {
+    "16:9": {
+      "passed": true,
+      "duration": 44.0,
+      "samples": [
+        2.2,
+        6.6,
+        11.0,
+        15.4,
+        19.8,
+        24.2,
+        28.6,
+        33.0,
+        37.4,
+        41.8
+      ],
+      "text_boxes_checked": 29,
+      "min_pixel_std": 11.72,
+      "max_motion": 10.027,
+      "issues": []
+    }
+  }
+}
